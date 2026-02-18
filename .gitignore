@@ -1,0 +1,37 @@
+# .NET ビルド成果物
+bin/
+obj/
+
+# 発行成果物
+publish/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+
+# NuGet
+*.nupkg
+*.snupkg
+.nuget/
+
+# テスト結果
+TestResults/
+*.trx
+*.coverage
+
+# ログ・一時ファイル
+*.log
+*.tmp
+
+# スクリーンショット（サンプル出力）
+calc_result.png
+examples/calc_result.png
+
+# Claude Code ローカル設定
+.claude/
+CLAUDE.md
+
+# Windows の nul デバイスファイル
+nul

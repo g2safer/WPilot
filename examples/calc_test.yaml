@@ -1,0 +1,31 @@
+name: 電卓テスト (2 + 3 = 5)
+process: ApplicationFrameHost
+
+variables:
+  outputPath: ./calc_result.png
+
+steps:
+  - action: click
+    automationId: clearButton
+
+  - action: click
+    automationId: num2Button
+
+  - action: click
+    automationId: plusButton
+
+  - action: click
+    automationId: num3Button
+
+  - action: click
+    automationId: equalButton
+
+  - action: read
+    automationId: CalculatorResults
+    variable: result
+
+  - action: echo
+    message: "計算結果: {{result}}"
+
+  - action: screenshot
+    output: "{{outputPath}}"

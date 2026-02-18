@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WPilot.Automation/WPilot.Automation.csproj" />
+    <Project Path="src/WPilot.Cli/WPilot.Cli.csproj" />
+    <Project Path="src/WPilot.Core/WPilot.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WPilot.Core.Tests/WPilot.Core.Tests.csproj" />
+    <Project Path="tests/WPilot.Integration.Tests/WPilot.Integration.Tests.csproj" />
+  </Folder>
+</Solution>
