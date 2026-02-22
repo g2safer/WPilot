@@ -51,4 +51,49 @@ public interface IAutomationService : IDisposable
     /// スクリーンショットを取得
     /// </summary>
     Task<OperationResult> CaptureScreenshotAsync(string processNameOrId, string outputPath);
+
+    /// <summary>
+    /// キーボードショートカットを送信
+    /// </summary>
+    Task<OperationResult> SendKeysAsync(string processNameOrId, string keys);
+
+    /// <summary>
+    /// 要素を右クリック
+    /// </summary>
+    Task<OperationResult> RightClickAsync(string processNameOrId, string selector);
+
+    /// <summary>
+    /// 要素をダブルクリック
+    /// </summary>
+    Task<OperationResult> DoubleClickAsync(string processNameOrId, string selector);
+
+    /// <summary>
+    /// コンボボックス/リストボックスのアイテムを選択
+    /// </summary>
+    Task<OperationResult> SelectItemAsync(string processNameOrId, string selector, string itemText);
+
+    /// <summary>
+    /// スクロール操作
+    /// </summary>
+    Task<OperationResult> ScrollAsync(string processNameOrId, string selector, string direction, int amount = 1);
+
+    /// <summary>
+    /// ウィンドウにフォーカスを設定（最前面化）
+    /// </summary>
+    Task<OperationResult> FocusWindowAsync(string processNameOrId);
+
+    /// <summary>
+    /// プロセスを起動してウィンドウが表示されるまで待機
+    /// </summary>
+    Task<OperationResult<WindowInfo>> LaunchAsync(string executablePath, string? arguments = null, TimeSpan? waitTimeout = null);
+
+    /// <summary>
+    /// ドラッグ&ドロップ操作
+    /// </summary>
+    Task<OperationResult> DragDropAsync(string processNameOrId, string sourceSelector, string targetSelector);
+
+    /// <summary>
+    /// メニュー操作（例: "ファイル > 開く"）
+    /// </summary>
+    Task<OperationResult> InvokeMenuAsync(string processNameOrId, string menuPath);
 }

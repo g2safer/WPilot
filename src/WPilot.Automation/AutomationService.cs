@@ -1,11 +1,15 @@
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
 using FlaUI.UIA3;
+using WPilot.Core;
 using WPilot.Core.Models;
 using WPilot.Core.Selectors;
 using WPilot.Core.Services;
 using System.Diagnostics;
+using System.Drawing;
 
 namespace WPilot.Automation;
 
@@ -52,22 +56,28 @@ public class AutomationService : IAutomationService
                             }
                         }
 
+                        string automationId;
+                        try { automationId = window.Properties.AutomationId.ValueOrDefault ?? string.Empty; }
+                        catch { automationId = string.Empty; }
+
+                        WindowState windowState;
+                        try { windowState = ConvertWindowState(window.AsWindow()); }
+                        catch { windowState = WindowState.Normal; }
+
                         var windowInfo = new WindowInfo
                         {
                             ProcessId = processId,
                             ProcessName = process.ProcessName,
                             Title = window.Name ?? string.Empty,
-                            AutomationId = window.Properties.AutomationId.ValueOrDefault ?? string.Empty,
+                            AutomationId = automationId,
                             IsResponding = process.Responding,
-                            State = ConvertWindowState(window.AsWindow())
+                            State = windowState
                         };
 
                         windows.Add(windowInfo);
                     }
-                    catch (Exception ex)
+                    catch
                     {
-                        // デバッグ用: エラーを出力
-                        Console.WriteLine($"Window error: {ex.Message}");
                         continue;
                     }
                 }
@@ -522,6 +532,557 @@ public class AutomationService : IAutomationService
         }
 
         return WindowState.Normal;
+    }
+
+    public async Task<OperationResult> SendKeysAsync(string processNameOrId, string keys)
+    {
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var window = GetWindowElement(processNameOrId);
+                if (window == null)
+                {
+                    return OperationResult.Fail($"ウィンドウが見つかりません: {processNameOrId}");
+                }
+
+                window.SetForeground();
+                Thread.Sleep(100);
+
+                ParseAndSendKeys(keys);
+
+                return OperationResult.Ok($"キー送信完了: {keys}");
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Fail("キー送信に失敗", ex.Message);
+            }
+        });
+    }
+
+    public async Task<OperationResult> RightClickAsync(string processNameOrId, string selector)
+    {
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var window = GetWindowElement(processNameOrId);
+                if (window == null)
+                {
+                    return OperationResult.Fail($"ウィンドウが見つかりません: {processNameOrId}");
+                }
+
+                var parsedSelector = SelectorParser.Parse(selector);
+                var element = FindElement(window, parsedSelector);
+
+                if (element == null)
+                {
+                    return OperationResult.Fail($"要素が見つかりません: {selector}");
+                }
+
+                element.RightClick();
+                return OperationResult.Ok($"右クリック完了: {selector}");
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Fail("右クリック操作に失敗", ex.Message);
+            }
+        });
+    }
+
+    public async Task<OperationResult> DoubleClickAsync(string processNameOrId, string selector)
+    {
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var window = GetWindowElement(processNameOrId);
+                if (window == null)
+                {
+                    return OperationResult.Fail($"ウィンドウが見つかりません: {processNameOrId}");
+                }
+
+                var parsedSelector = SelectorParser.Parse(selector);
+                var element = FindElement(window, parsedSelector);
+
+                if (element == null)
+                {
+                    return OperationResult.Fail($"要素が見つかりません: {selector}");
+                }
+
+                element.DoubleClick();
+                return OperationResult.Ok($"ダブルクリック完了: {selector}");
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Fail("ダブルクリック操作に失敗", ex.Message);
+            }
+        });
+    }
+
+    public async Task<OperationResult> SelectItemAsync(string processNameOrId, string selector, string itemText)
+    {
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var window = GetWindowElement(processNameOrId);
+                if (window == null)
+                {
+                    return OperationResult.Fail($"ウィンドウが見つかりません: {processNameOrId}");
+                }
+
+                var parsedSelector = SelectorParser.Parse(selector);
+                var element = FindElement(window, parsedSelector);
+
+                if (element == null)
+                {
+                    return OperationResult.Fail($"要素が見つかりません: {selector}");
+                }
+
+                // ExpandCollapsePatternでドロップダウンを展開
+                if (element.Patterns.ExpandCollapse.TryGetPattern(out var expandPattern))
+                {
+                    expandPattern.Expand();
+                    Thread.Sleep(300);
+                }
+
+                // 子要素からテキストに一致するアイテムを検索
+                var allDescendants = element.FindAllDescendants();
+                var targetItem = allDescendants.FirstOrDefault(e =>
+                    string.Equals(e.Name, itemText, StringComparison.OrdinalIgnoreCase));
+
+                if (targetItem == null)
+                {
+                    return OperationResult.Fail($"アイテムが見つかりません: {itemText}");
+                }
+
+                // SelectionItemPatternで選択
+                if (targetItem.Patterns.SelectionItem.TryGetPattern(out var selectionPattern))
+                {
+                    selectionPattern.Select();
+                    return OperationResult.Ok($"アイテム選択完了: {itemText}");
+                }
+
+                // フォールバック: クリック
+                targetItem.Click();
+                return OperationResult.Ok($"アイテムをクリックで選択: {itemText}");
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Fail("アイテム選択に失敗", ex.Message);
+            }
+        });
+    }
+
+    public async Task<OperationResult> ScrollAsync(string processNameOrId, string selector, string direction, int amount = 1)
+    {
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var window = GetWindowElement(processNameOrId);
+                if (window == null)
+                {
+                    return OperationResult.Fail($"ウィンドウが見つかりません: {processNameOrId}");
+                }
+
+                var parsedSelector = SelectorParser.Parse(selector);
+                var element = FindElement(window, parsedSelector);
+
+                if (element == null)
+                {
+                    return OperationResult.Fail($"要素が見つかりません: {selector}");
+                }
+
+                // ScrollPatternを使用
+                if (element.Patterns.Scroll.TryGetPattern(out var scrollPattern))
+                {
+                    for (int i = 0; i < amount; i++)
+                    {
+                        switch (direction.ToLowerInvariant())
+                        {
+                            case "up":
+                                scrollPattern.Scroll(ScrollAmount.NoAmount, ScrollAmount.SmallDecrement);
+                                break;
+                            case "down":
+                                scrollPattern.Scroll(ScrollAmount.NoAmount, ScrollAmount.SmallIncrement);
+                                break;
+                            case "left":
+                                scrollPattern.Scroll(ScrollAmount.SmallDecrement, ScrollAmount.NoAmount);
+                                break;
+                            case "right":
+                                scrollPattern.Scroll(ScrollAmount.SmallIncrement, ScrollAmount.NoAmount);
+                                break;
+                            default:
+                                return OperationResult.Fail($"無効なスクロール方向: {direction} (up/down/left/right)");
+                        }
+                        Thread.Sleep(50);
+                    }
+                    return OperationResult.Ok($"スクロール完了: {direction} x{amount}");
+                }
+
+                // フォールバック: マウスホイール
+                var rect = element.BoundingRectangle;
+                var centerX = (int)(rect.X + rect.Width / 2);
+                var centerY = (int)(rect.Y + rect.Height / 2);
+                Mouse.Position = new Point(centerX, centerY);
+
+                int wheelDelta = direction.ToLowerInvariant() switch
+                {
+                    "up" => 1,
+                    "down" => -1,
+                    _ => -1
+                };
+
+                for (int i = 0; i < amount; i++)
+                {
+                    Mouse.Scroll(wheelDelta);
+                    Thread.Sleep(50);
+                }
+
+                return OperationResult.Ok($"マウスホイールでスクロール完了: {direction} x{amount}");
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Fail("スクロール操作に失敗", ex.Message);
+            }
+        });
+    }
+
+    public async Task<OperationResult> FocusWindowAsync(string processNameOrId)
+    {
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var window = GetWindowElement(processNameOrId);
+                if (window == null)
+                {
+                    return OperationResult.Fail($"ウィンドウが見つかりません: {processNameOrId}");
+                }
+
+                // 最小化されている場合は復元
+                if (window.Patterns.Window.TryGetPattern(out var windowPattern))
+                {
+                    if (windowPattern.WindowVisualState.Value == WindowVisualState.Minimized)
+                    {
+                        windowPattern.SetWindowVisualState(WindowVisualState.Normal);
+                        Thread.Sleep(300);
+                    }
+                }
+
+                window.SetForeground();
+                return OperationResult.Ok($"ウィンドウをフォーカス: {processNameOrId}");
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Fail("ウィンドウフォーカスに失敗", ex.Message);
+            }
+        });
+    }
+
+    public async Task<OperationResult<WindowInfo>> LaunchAsync(string executablePath, string? arguments = null, TimeSpan? waitTimeout = null)
+    {
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var timeout = waitTimeout ?? TimeSpan.FromSeconds(10);
+
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = executablePath,
+                    Arguments = arguments ?? string.Empty,
+                    UseShellExecute = true
+                };
+
+                var process = Process.Start(startInfo);
+                if (process == null)
+                {
+                    return OperationResult<WindowInfo>.Fail($"プロセスの起動に失敗: {executablePath}");
+                }
+
+                // ウィンドウが表示されるまでポーリング
+                var startTime = DateTime.Now;
+                while (DateTime.Now - startTime < timeout)
+                {
+                    process.Refresh();
+                    if (process.MainWindowHandle != IntPtr.Zero)
+                    {
+                        Thread.Sleep(500); // ウィンドウが完全に初期化されるまで待機
+                        try
+                        {
+                            var window = _automation.FromHandle(process.MainWindowHandle).AsWindow();
+                            string automationId;
+                            try { automationId = window.Properties.AutomationId.ValueOrDefault ?? string.Empty; }
+                            catch { automationId = string.Empty; }
+
+                            WindowState windowState;
+                            try { windowState = ConvertWindowState(window); }
+                            catch { windowState = WindowState.Normal; }
+
+                            var windowInfo = new WindowInfo
+                            {
+                                ProcessId = process.Id,
+                                ProcessName = process.ProcessName,
+                                Title = window.Title ?? string.Empty,
+                                AutomationId = automationId,
+                                IsResponding = process.Responding,
+                                State = windowState
+                            };
+                            return OperationResult<WindowInfo>.Ok(windowInfo, $"プロセス起動完了: {process.ProcessName} (PID: {process.Id})");
+                        }
+                        catch
+                        {
+                            // ウィンドウ情報取得失敗、再試行
+                        }
+                    }
+                    Thread.Sleep(500);
+                }
+
+                return OperationResult<WindowInfo>.Fail($"タイムアウト: ウィンドウが表示されませんでした ({timeout.TotalSeconds}秒)");
+            }
+            catch (Exception ex)
+            {
+                return OperationResult<WindowInfo>.Fail("プロセス起動に失敗", ex.Message);
+            }
+        });
+    }
+
+    public async Task<OperationResult> DragDropAsync(string processNameOrId, string sourceSelector, string targetSelector)
+    {
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var window = GetWindowElement(processNameOrId);
+                if (window == null)
+                {
+                    return OperationResult.Fail($"ウィンドウが見つかりません: {processNameOrId}");
+                }
+
+                var parsedSource = SelectorParser.Parse(sourceSelector);
+                var sourceElement = FindElement(window, parsedSource);
+                if (sourceElement == null)
+                {
+                    return OperationResult.Fail($"ソース要素が見つかりません: {sourceSelector}");
+                }
+
+                var parsedTarget = SelectorParser.Parse(targetSelector);
+                var targetElement = FindElement(window, parsedTarget);
+                if (targetElement == null)
+                {
+                    return OperationResult.Fail($"ターゲット要素が見つかりません: {targetSelector}");
+                }
+
+                var sourceRect = sourceElement.BoundingRectangle;
+                var targetRect = targetElement.BoundingRectangle;
+
+                var sourceCenter = new Point(
+                    (int)(sourceRect.X + sourceRect.Width / 2),
+                    (int)(sourceRect.Y + sourceRect.Height / 2));
+                var targetCenter = new Point(
+                    (int)(targetRect.X + targetRect.Width / 2),
+                    (int)(targetRect.Y + targetRect.Height / 2));
+
+                Mouse.Position = sourceCenter;
+                Thread.Sleep(100);
+                Mouse.Down(MouseButton.Left);
+                Thread.Sleep(200);
+
+                // 段階的に移動
+                var steps = 10;
+                for (int i = 1; i <= steps; i++)
+                {
+                    var x = sourceCenter.X + (targetCenter.X - sourceCenter.X) * i / steps;
+                    var y = sourceCenter.Y + (targetCenter.Y - sourceCenter.Y) * i / steps;
+                    Mouse.Position = new Point(x, y);
+                    Thread.Sleep(30);
+                }
+
+                Mouse.Up(MouseButton.Left);
+
+                return OperationResult.Ok($"ドラッグ&ドロップ完了: {sourceSelector} -> {targetSelector}");
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Fail("ドラッグ&ドロップ操作に失敗", ex.Message);
+            }
+        });
+    }
+
+    public async Task<OperationResult> InvokeMenuAsync(string processNameOrId, string menuPath)
+    {
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var window = GetWindowElement(processNameOrId);
+                if (window == null)
+                {
+                    return OperationResult.Fail($"ウィンドウが見つかりません: {processNameOrId}");
+                }
+
+                window.SetForeground();
+                Thread.Sleep(100);
+
+                var menuItems = menuPath.Split('>').Select(s => s.Trim()).ToArray();
+
+                AutomationElement? currentParent = window;
+                foreach (var menuItemName in menuItems)
+                {
+                    if (currentParent == null)
+                    {
+                        return OperationResult.Fail($"メニューパスが無効です: {menuPath}");
+                    }
+
+                    var allDescendants = currentParent.FindAllDescendants();
+                    var menuItem = allDescendants.FirstOrDefault(e =>
+                        string.Equals(e.Name, menuItemName, StringComparison.OrdinalIgnoreCase) &&
+                        (e.ControlType == ControlType.MenuItem || e.ControlType == ControlType.Menu));
+
+                    // コントロールタイプを問わず名前で検索（フォールバック）
+                    if (menuItem == null)
+                    {
+                        menuItem = allDescendants.FirstOrDefault(e =>
+                            string.Equals(e.Name, menuItemName, StringComparison.OrdinalIgnoreCase));
+                    }
+
+                    if (menuItem == null)
+                    {
+                        return OperationResult.Fail($"メニューアイテムが見つかりません: {menuItemName}");
+                    }
+
+                    // InvokePatternがあれば使用
+                    if (menuItem.Patterns.Invoke.TryGetPattern(out var invokePattern))
+                    {
+                        invokePattern.Invoke();
+                    }
+                    else if (menuItem.Patterns.ExpandCollapse.TryGetPattern(out var expandPattern))
+                    {
+                        expandPattern.Expand();
+                    }
+                    else
+                    {
+                        menuItem.Click();
+                    }
+
+                    Thread.Sleep(300);
+                    currentParent = window; // 次のアイテム検索は常にウィンドウ全体から
+                }
+
+                return OperationResult.Ok($"メニュー操作完了: {menuPath}");
+            }
+            catch (Exception ex)
+            {
+                return OperationResult.Fail("メニュー操作に失敗", ex.Message);
+            }
+        });
+    }
+
+    private void ParseAndSendKeys(string keys)
+    {
+        // KeyParser で解析してから FlaUI Keyboard で送信
+        var actions = KeyParser.Parse(keys);
+        foreach (var action in actions)
+        {
+            if (action.Character.HasValue)
+            {
+                Keyboard.Type(action.Character.Value);
+            }
+            else if (action.Key != null)
+            {
+                SendKeyAction(action);
+            }
+        }
+    }
+
+    private void SendKeyAction(KeyAction action)
+    {
+        var modifiers = action.Modifiers
+            .Select(m => m.ToUpperInvariant() switch
+            {
+                "CTRL" or "CONTROL" => VirtualKeyShort.CONTROL,
+                "ALT" => VirtualKeyShort.ALT,
+                "SHIFT" => VirtualKeyShort.SHIFT,
+                "WIN" or "WINDOWS" => VirtualKeyShort.LWIN,
+                _ => VirtualKeyShort.CONTROL
+            })
+            .ToList();
+
+        var mainKey = ParseVirtualKey(action.Key!);
+
+        if (modifiers.Count > 0)
+        {
+            Keyboard.TypeSimultaneously(modifiers.Concat(new[] { mainKey }).ToArray());
+        }
+        else
+        {
+            Keyboard.Press(mainKey);
+            Keyboard.Release(mainKey);
+        }
+    }
+
+    private VirtualKeyShort ParseVirtualKey(string key)
+    {
+        return key.ToUpperInvariant() switch
+        {
+            "ENTER" or "RETURN" => VirtualKeyShort.RETURN,
+            "TAB" => VirtualKeyShort.TAB,
+            "ESCAPE" or "ESC" => VirtualKeyShort.ESCAPE,
+            "SPACE" => VirtualKeyShort.SPACE,
+            "BACKSPACE" or "BS" => VirtualKeyShort.BACK,
+            "DELETE" or "DEL" => VirtualKeyShort.DELETE,
+            "INSERT" or "INS" => VirtualKeyShort.INSERT,
+            "HOME" => VirtualKeyShort.HOME,
+            "END" => VirtualKeyShort.END,
+            "PAGEUP" or "PGUP" => VirtualKeyShort.PRIOR,
+            "PAGEDOWN" or "PGDN" => VirtualKeyShort.NEXT,
+            "UP" => VirtualKeyShort.UP,
+            "DOWN" => VirtualKeyShort.DOWN,
+            "LEFT" => VirtualKeyShort.LEFT,
+            "RIGHT" => VirtualKeyShort.RIGHT,
+            "F1" => VirtualKeyShort.F1,
+            "F2" => VirtualKeyShort.F2,
+            "F3" => VirtualKeyShort.F3,
+            "F4" => VirtualKeyShort.F4,
+            "F5" => VirtualKeyShort.F5,
+            "F6" => VirtualKeyShort.F6,
+            "F7" => VirtualKeyShort.F7,
+            "F8" => VirtualKeyShort.F8,
+            "F9" => VirtualKeyShort.F9,
+            "F10" => VirtualKeyShort.F10,
+            "F11" => VirtualKeyShort.F11,
+            "F12" => VirtualKeyShort.F12,
+            "A" => VirtualKeyShort.KEY_A,
+            "B" => VirtualKeyShort.KEY_B,
+            "C" => VirtualKeyShort.KEY_C,
+            "D" => VirtualKeyShort.KEY_D,
+            "E" => VirtualKeyShort.KEY_E,
+            "F" => VirtualKeyShort.KEY_F,
+            "G" => VirtualKeyShort.KEY_G,
+            "H" => VirtualKeyShort.KEY_H,
+            "I" => VirtualKeyShort.KEY_I,
+            "J" => VirtualKeyShort.KEY_J,
+            "K" => VirtualKeyShort.KEY_K,
+            "L" => VirtualKeyShort.KEY_L,
+            "M" => VirtualKeyShort.KEY_M,
+            "N" => VirtualKeyShort.KEY_N,
+            "O" => VirtualKeyShort.KEY_O,
+            "P" => VirtualKeyShort.KEY_P,
+            "Q" => VirtualKeyShort.KEY_Q,
+            "R" => VirtualKeyShort.KEY_R,
+            "S" => VirtualKeyShort.KEY_S,
+            "T" => VirtualKeyShort.KEY_T,
+            "U" => VirtualKeyShort.KEY_U,
+            "V" => VirtualKeyShort.KEY_V,
+            "W" => VirtualKeyShort.KEY_W,
+            "X" => VirtualKeyShort.KEY_X,
+            "Y" => VirtualKeyShort.KEY_Y,
+            "Z" => VirtualKeyShort.KEY_Z,
+            _ => VirtualKeyShort.RETURN // デフォルトはEnter
+        };
     }
 
     public void Dispose()

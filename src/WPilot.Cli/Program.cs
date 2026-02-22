@@ -28,6 +28,15 @@ class Program
         var waitCommand = new WaitCommand(serviceProvider);
         var screenshotCommand = new ScreenshotCommand(serviceProvider);
         var runCommand = new RunCommand(serviceProvider);
+        var keyCommand = new KeyCommand(serviceProvider);
+        var rightClickCommand = new RightClickCommand(serviceProvider);
+        var doubleClickCommand = new DoubleClickCommand(serviceProvider);
+        var selectCommand = new SelectCommand(serviceProvider);
+        var scrollCommand = new ScrollCommand(serviceProvider);
+        var focusCommand = new FocusCommand(serviceProvider);
+        var launchCommand = new LaunchCommand(serviceProvider);
+        var dragCommand = new DragCommand(serviceProvider);
+        var menuCommand = new MenuCommand(serviceProvider);
 
         rootCommand.AddCommand(listCommand.CreateCommand());
         rootCommand.AddCommand(inspectCommand.CreateCommand());
@@ -37,6 +46,15 @@ class Program
         rootCommand.AddCommand(waitCommand.CreateCommand());
         rootCommand.AddCommand(screenshotCommand.CreateCommand());
         rootCommand.AddCommand(runCommand.CreateCommand());
+        rootCommand.AddCommand(keyCommand.CreateCommand());
+        rootCommand.AddCommand(rightClickCommand.CreateCommand());
+        rootCommand.AddCommand(doubleClickCommand.CreateCommand());
+        rootCommand.AddCommand(selectCommand.CreateCommand());
+        rootCommand.AddCommand(scrollCommand.CreateCommand());
+        rootCommand.AddCommand(focusCommand.CreateCommand());
+        rootCommand.AddCommand(launchCommand.CreateCommand());
+        rootCommand.AddCommand(dragCommand.CreateCommand());
+        rootCommand.AddCommand(menuCommand.CreateCommand());
 
         return await rootCommand.InvokeAsync(args);
     }
